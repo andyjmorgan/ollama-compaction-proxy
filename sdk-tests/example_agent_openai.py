@@ -7,7 +7,7 @@ when the input crosses the threshold, the proxy compacts mid-run and the
 compaction item lands in the session, shrinking every later request.
 
 Usage:
-  PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:e4b THRESHOLD=2048 \
+  PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:26b THRESHOLD=2048 \
     python example_agent_openai.py
 """
 import asyncio
@@ -23,7 +23,7 @@ from agents.memory.sqlite_session import SQLiteSession
 from openai import AsyncOpenAI
 
 PROXY = os.environ.get("PROXY_URL", "http://192.168.69.28:8082")
-MODEL = os.environ.get("MODEL", "gemma4:e4b")
+MODEL = os.environ.get("MODEL", "gemma4:26b")
 THRESHOLD = int(os.environ.get("THRESHOLD", "30000"))
 DOC_REPEAT = int(os.environ.get("DOC_REPEAT", "400"))
 
