@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SDK-fidelity smoke test: anthropic-python against the compaction proxy.
 
-Usage: PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:e4b python anthropic_smoke.py
+Usage: PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:26b python anthropic_smoke.py
 """
 import os
 import sys
@@ -9,7 +9,7 @@ import sys
 import anthropic
 
 PROXY = os.environ.get("PROXY_URL", "http://192.168.69.28:8082")
-MODEL = os.environ.get("MODEL", "gemma4:e4b")
+MODEL = os.environ.get("MODEL", "gemma4:26b")
 
 client = anthropic.Anthropic(base_url=PROXY, api_key="not-needed")
 

@@ -7,7 +7,7 @@ crosses the trigger, the proxy compacts and the agent keeps going — the only
 client-side obligation is the standard append-response-content loop.
 
 Usage:
-  PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:e4b TRIGGER=2048 \
+  PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:26b TRIGGER=2048 \
     python example_agent_anthropic.py
 """
 import os
@@ -17,7 +17,7 @@ import time
 import anthropic
 
 PROXY = os.environ.get("PROXY_URL", "http://192.168.69.28:8082")
-MODEL = os.environ.get("MODEL", "gemma4:e4b")
+MODEL = os.environ.get("MODEL", "gemma4:26b")
 TRIGGER = int(os.environ.get("TRIGGER", "30000"))
 DOC_REPEAT = int(os.environ.get("DOC_REPEAT", "400"))
 

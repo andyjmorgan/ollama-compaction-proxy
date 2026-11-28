@@ -87,13 +87,13 @@ The proxy rejects `previous_response_id` and `conversation` with a clear 400. It
 ```python
 # OpenAI and Agents SDK
 client = OpenAI(base_url="http://spark:8082/v1", api_key="unused")
-r = client.responses.create(model="gemma4:e4b", store=False, input=history,
+r = client.responses.create(model="gemma4:26b", store=False, input=history,
     extra_body={"context_management": [{"type": "compaction", "compact_threshold": 8000}]})
 history += [item.model_dump(exclude_unset=True) for item in r.output]
 
 # Anthropic SDK
 client = anthropic.Anthropic(base_url="http://spark:8082", api_key="unused")
-r = client.beta.messages.create(model="gemma4:e4b", max_tokens=1000,
+r = client.beta.messages.create(model="gemma4:26b", max_tokens=1000,
     betas=["compact-2026-01-12"],
     context_management={"edits": [{"type": "compact_20260112",
                                    "trigger": {"type": "input_tokens", "value": 8000}}]},
@@ -182,7 +182,7 @@ First, check that the tokenizer renders the model properly. Counts on a badly re
 
 ```console
 curl -s http://ollama-host:8081/count-tokens \
-  -d '{"model":"gemma4:e4b","messages":[{"role":"user","content":"probe"}]}'
+  -d '{"model":"gemma4:26b","messages":[{"role":"user","content":"probe"}]}'
 ssh ollama-host 'sudo journalctl -u ollama-tokenizer -n 1 -o cat'
 ```
 
@@ -191,7 +191,7 @@ Look at `render_tier` in that log line. A value of `renderer` or `template` is g
 Second, read the model's real context window from Ollama rather than guessing:
 
 ```console
-curl -s http://ollama-host:11434/api/show -d '{"model":"gemma4:e4b"}' \
+curl -s http://ollama-host:11434/api/show -d '{"model":"gemma4:26b"}' \
   | python3 -c 'import json,sys; mi=json.load(sys.stdin)["model_info"]; \
     print({k:v for k,v in mi.items() if k.endswith("context_length")})'
 ```
@@ -369,13 +369,13 @@ The proxy is wired into the SlipSpace gateway as the `agent-compaction` provider
 
 ```python
 client = OpenAI(base_url="https://<your-gateway>/v1", api_key="<gateway key>")
-r = client.responses.create(model="agent/gemma4:e4b", store=False, ...)
+r = client.responses.create(model="agent/gemma4:26b", store=False, ...)
 ```
 
 Watch out for the OpenAI Agents SDK. It parses `provider/` prefixes in model strings itself and rejects `agent/...`. Pass a model object to bypass its resolver:
 
 ```python
-Agent(model=OpenAIResponsesModel(model="agent/gemma4:e4b", openai_client=client))
+Agent(model=OpenAIResponsesModel(model="agent/gemma4:26b", openai_client=client))
 ```
 
 The Agents SDK's `OpenAIResponsesCompactionSession` works against `/v1/responses/compact`. Its client-side model-name gate accepts only `gpt-*` style names. `gpt-oss:20b` passes; alias other models with `ollama cp` if you need to.
@@ -391,11 +391,11 @@ The tests are hermetic. They run against a scripted fake Ollama and tokenizer.
 The SDK fidelity smoke tests use the real SDKs and real models against a deployed proxy:
 
 ```console
-PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:e4b \
+PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:26b \
   <anthropic-venv>/bin/python sdk-tests/anthropic_smoke.py
-PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:e4b \
+PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:26b \
   <openai-venv>/bin/python sdk-tests/openai_smoke.py
-PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:e4b \
+PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:26b \
   <openai-venv>/bin/python sdk-tests/agents_smoke.py
 ```
 

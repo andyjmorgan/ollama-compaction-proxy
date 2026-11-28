@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SDK-fidelity smoke test: openai-agents SDK against the compaction proxy.
 
-Usage: PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:e4b python agents_smoke.py
+Usage: PROXY_URL=http://192.168.69.28:8082 MODEL=gemma4:26b python agents_smoke.py
 """
 import asyncio
 import os
@@ -13,7 +13,7 @@ from agents.memory.sqlite_session import SQLiteSession
 from openai import AsyncOpenAI
 
 PROXY = os.environ.get("PROXY_URL", "http://192.168.69.28:8082")
-MODEL = os.environ.get("MODEL", "gemma4:e4b")
+MODEL = os.environ.get("MODEL", "gemma4:26b")
 
 FILLER = (
     "The gateway routes traffic by protocol and binds upstreams by model. "
