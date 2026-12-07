@@ -25,8 +25,9 @@ import (
 
 var testKey = []byte("test-hmac-key-0123456789abcdef00")
 
-// newProxy assembles the full proxy wired to a fresh fake upstream.
-func newProxy(t *testing.T) (http.Handler, *fakeollama.Fake) {
+// newProxy assembles the full proxy wired to a fresh fake upstream. Options
+// adjust the config before the handlers are built.
+func newProxy(t *testing.T, opts ...func(*config.Config)) (http.Handler, *fakeollama.Fake) {
 	t.Helper()
 	fake := fakeollama.New(t)
 
@@ -41,6 +42,9 @@ func newProxy(t *testing.T) (http.Handler, *fakeollama.Fake) {
 		MaxBodyBytes:            8 << 20,
 		SummarizeTimeout:        30 * time.Second,
 		UpstreamTimeout:         30 * time.Second,
+	}
+	for _, opt := range opts {
+		opt(cfg)
 	}
 
 	up := upstream.New(cfg.OllamaURL, cfg.UpstreamTimeout)
