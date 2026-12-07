@@ -157,6 +157,7 @@ Runtime compatibility is pinned to Claude Code 2.1.269. Rerun the native SDK com
 | `LISTEN_ADDR` | `:8082` | listen address |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | upstream Ollama |
 | `TOKENIZER_URL` | `http://127.0.0.1:8081` | the tokenizer service |
+| `ANTHROPIC_URL` | `https://api.anthropic.com` | where `count_tokens` calls for `claude-*` models are forwarded, with the caller's credentials |
 | `CLAUDE_MODEL_POLICY_FILE` | unset | path to the native Claude policy file, described below |
 | `COMPACT_PROMPT_FILE` | unset | path to a file holding your own summarization prompt |
 | `COMPACT_MODEL` | the request's model | a dedicated summarizer model |
@@ -285,7 +286,7 @@ The tokenizer service has its own settings. See the [tokenizer service configura
 | `GET /v1/compaction/models` | configured native Claude policies |
 | `GET /v1/models` | the same catalog, for direct callers |
 | `POST /v1/messages` | Anthropic dialect plus compaction |
-| `POST /v1/messages/count_tokens` | implemented by the proxy, since Ollama has none; substitution-aware |
+| `POST /v1/messages/count_tokens` | implemented by the proxy, since Ollama has none; substitution-aware. Unprefixed `claude-*` models are forwarded to Anthropic |
 | `POST /v1/responses` | OpenAI dialect plus compaction |
 | `POST /v1/responses/compact` | standalone client-driven compaction |
 | `POST /v1/chat/completions` | byte passthrough with a stream watchdog; no compaction |
@@ -365,7 +366,7 @@ These are rendering-based counts, not a promise of zero drift. Qwen 3.6 plain-te
 
 ## Gateway integration with SlipSpace
 
-The proxy is wired into the SlipSpace gateway as the `agent-compaction` provider. Any model prefixed `agent/` routes here on the chat, responses and messages protocols. The proxy strips the prefix before resolving the model, so every model the Spark's Ollama serves gets the compaction lane with no per-model gateway config. The `/v1/messages/count_tokens` and `/v1/responses/compact` endpoints ride a passthrough family on the same provider.
+The proxy is wired into the SlipSpace gateway as the `agent-compaction` provider. Any model prefixed `agent/` routes here on the chat, responses and messages protocols. The proxy strips the prefix before resolving the model, so every model the Spark's Ollama serves gets the compaction lane with no per-model gateway config. The `/v1/messages/count_tokens` and `/v1/responses/compact` endpoints ride a passthrough family on the same provider. That family is bound per configuration, not per model, so Claude Code sessions send their `claude-*` `count_tokens` calls here too; the proxy forwards those to Anthropic with the caller's own `Authorization`.
 
 ```python
 client = OpenAI(base_url="https://<your-gateway>/v1", api_key="<gateway key>")

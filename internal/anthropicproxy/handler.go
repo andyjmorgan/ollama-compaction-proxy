@@ -25,12 +25,20 @@ type Handler struct {
 	upstream   *upstream.Client
 	counter    *tokencount.Client
 	summarizer *summarize.Summarizer
+	anthropic  *http.Client
 	log        *slog.Logger
 }
 
 // New wires the Anthropic-dialect handler.
 func New(cfg *config.Config, up *upstream.Client, counter *tokencount.Client, sum *summarize.Summarizer, log *slog.Logger) *Handler {
-	return &Handler{cfg: cfg, upstream: up, counter: counter, summarizer: sum, log: log}
+	return &Handler{
+		cfg:        cfg,
+		upstream:   up,
+		counter:    counter,
+		summarizer: sum,
+		anthropic:  &http.Client{Timeout: countForwardTimeout},
+		log:        log,
+	}
 }
 
 // Messages handles POST /v1/messages.
@@ -309,7 +317,14 @@ func (h *Handler) CountTokens(w http.ResponseWriter, r *http.Request) {
 		httpapi.WriteError(w, httpapi.DialectAnthropic, http.StatusBadRequest, "model is required")
 		return
 	}
-	req.Model, _ = h.cfg.StripModelPrefix(req.Model)
+	var prefixed bool
+	req.Model, prefixed = h.cfg.StripModelPrefix(req.Model)
+	// The local tokenizer only knows the Ollama models; a gateway may send
+	// every count_tokens call here, so real Claude models go to Anthropic.
+	if !prefixed && isAnthropicModel(req.Model) && h.cfg.AnthropicURL != "" {
+		h.forwardCountTokens(w, r, body)
+		return
+	}
 
 	a := analyze(&req, h.cfg.DefaultTriggerAnthropic, h.cfg.MinTrigger)
 	if a.incoming != nil {

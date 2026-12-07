@@ -27,6 +27,11 @@ type Config struct {
 	OllamaURL    string
 	TokenizerURL string
 
+	// AnthropicURL receives count_tokens calls for real Claude models, which
+	// the local tokenizer cannot count. A gateway that routes every
+	// count_tokens call here (whatever the model) depends on this.
+	AnthropicURL string
+
 	// CompactModel is the model used for summarization. Empty means use the
 	// model of the request being compacted.
 	CompactModel string
@@ -80,6 +85,7 @@ func FromEnv() (*Config, error) {
 		ListenAddr:              env("LISTEN_ADDR", ":8082"),
 		OllamaURL:               env("OLLAMA_URL", "http://127.0.0.1:11434"),
 		TokenizerURL:            env("TOKENIZER_URL", "http://127.0.0.1:8081"),
+		AnthropicURL:            strings.TrimRight(env("ANTHROPIC_URL", "https://api.anthropic.com"), "/"),
 		CompactModel:            os.Getenv("COMPACT_MODEL"),
 		ModelPrefix:             env("MODEL_PREFIX", "agent/"),
 		DefaultTriggerAnthropic: envInt("COMPACT_DEFAULT_TRIGGER_ANTHROPIC", 150000),
