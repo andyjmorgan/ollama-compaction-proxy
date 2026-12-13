@@ -2,7 +2,7 @@
   "qwen4:35b-a3b": {
     "context_window": 262144,
     "max_output_tokens": 8192,
-    "compact_at_input_tokens": 190000
+    "compact_at_input_tokens": 230000
   },
   "gemma4:26b": {
     "context_window": 131072,
