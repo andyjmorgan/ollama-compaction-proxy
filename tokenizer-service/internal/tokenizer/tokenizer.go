@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	olm "github.com/ollama/ollama/tokenizer"
+	olm "github.com/andyjmorgan/ollama-compaction-proxy/tokenizer-service/internal/ollamatok"
 
 	"github.com/andyjmorgan/ollama-compaction-proxy/tokenizer-service/internal/ollama"
 )
@@ -183,8 +183,8 @@ func build(m *meta) (olm.Tokenizer, Algorithm, error) {
 	case "llama", "spm", "sentencepiece":
 		// A SentencePiece vocabulary carrying merges is a BPE model using
 		// SentencePiece space normalization rather than a unigram model.
-		// gemma4 ships both merges and scores; the parity harness settles
-		// which path matches Ollama.
+		// Older gemma4 builds ship both merges and scores under this label;
+		// the parity harness confirms this path matches Ollama for them.
 		if len(m.vocab.Merges) > 0 {
 			bpe := olm.NewBytePairEncodingWithOptions(m.vocab, nil, olm.WithSentencePieceNormalizer())
 			return &bpe, AlgoSPMBytePair, nil
@@ -194,6 +194,27 @@ func build(m *meta) (olm.Tokenizer, Algorithm, error) {
 		}
 		spm := olm.NewSentencePiece(m.vocab)
 		return &spm, AlgoSPMUnigram, nil
+
+	case "gemma4":
+		// Current Gemma 4 builds declare their own family. It is the same
+		// vocabulary older builds shipped as "llama" with merges: Ollama's
+		// llama.cpp compatibility layer rewrites "llama" to "gemma4" at load
+		// time, and llama.cpp tokenizes "gemma4" as byte-pair encoding over
+		// SentencePiece-style ▁ spaces with the gemma4 pretokenizer, so it
+		// takes the same path as the older label. There is no unigram
+		// fallback: without merges llama.cpp cannot tokenize it either.
+		if len(m.vocab.Merges) == 0 {
+			return nil, "", fmt.Errorf("tokenizer %q has no merges", m.family)
+		}
+		// llama.cpp also forces add_bos on for this family whatever the
+		// metadata says (see tokenizerAddsBOS in Ollama's
+		// llm/llama_server.go). Only the "gemma4" label is overridden, so
+		// older "llama"-labelled builds count exactly as they did. load
+		// derives leadingBOS after this, so a renderer's literal <bos> is
+		// still counted once.
+		m.vocab.AddBOS = true
+		bpe := olm.NewBytePairEncodingWithOptions(m.vocab, nil, olm.WithSentencePieceNormalizer())
+		return &bpe, AlgoSPMBytePair, nil
 
 	case "bert", "wordpiece":
 		wpm := olm.NewWordPiece(m.vocab, true)

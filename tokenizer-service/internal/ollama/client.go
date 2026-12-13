@@ -57,9 +57,11 @@ func (s *Show) Thinking() bool {
 // Renderer returns the name of the Go-native renderer this model declares, or
 // "" if it renders via its Go template instead.
 //
-// Ollama 0.32.8 defines a Renderer field on its ShowResponse type but does not
-// populate it, so the name has to come from the RENDERER directive in the
-// rendered modelfile. Models such as gemma4 and muse-glimmer pair a RENDERER
+// Ollama 0.32.8 defined a Renderer field on its ShowResponse type but did not
+// populate it, so the name comes from the RENDERER directive in the rendered
+// modelfile. Ollama 0.40.21 does populate it, with a resolved name (gemma4
+// becomes gemma4-large on 12b and larger); the directive is still read here so
+// that existing counts do not move. See the README's gemma4 thinking-off gap. Models such as gemma4 and muse-glimmer pair a RENDERER
 // with a stub "{{ .Prompt }}" template, so missing this means falling back to a
 // template that renders nothing but the bare prompt.
 func (s *Show) Renderer() string {

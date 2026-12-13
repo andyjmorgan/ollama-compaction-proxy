@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	olm "github.com/ollama/ollama/tokenizer"
+	olm "github.com/andyjmorgan/ollama-compaction-proxy/tokenizer-service/internal/ollamatok"
 )
 
 // GGUF tokenizer metadata keys, as returned by /api/show with verbose set.
