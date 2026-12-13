@@ -117,6 +117,8 @@ func TestBuildSelectsAlgorithm(t *testing.T) {
 	}{
 		{"gpt2 is byte-pair", "gpt2", nil, false, AlgoBPE},
 		{"llama with merges is sentencepiece bpe", "llama", []string{"a b"}, true, AlgoSPMBytePair},
+		{"gemma4 is sentencepiece bpe", "gemma4", []string{"a b"}, true, AlgoSPMBytePair},
+		{"gemma4 without scores is still bpe", "gemma4", []string{"a b"}, false, AlgoSPMBytePair},
 		{"llama without merges is unigram", "llama", nil, true, AlgoSPMUnigram},
 		{"spm alias", "spm", nil, true, AlgoSPMUnigram},
 		{"bert is wordpiece", "bert", nil, false, AlgoWordPiece},
@@ -155,6 +157,7 @@ func TestBuildRejectsUnusableTokenizers(t *testing.T) {
 	}{
 		{"unknown family", "rwkv", "unsupported tokenizer"},
 		{"sentencepiece without merges or scores", "llama", "neither merges nor complete scores"},
+		{"gemma4 without merges", "gemma4", "has no merges"},
 	}
 
 	for _, tc := range cases {
@@ -207,7 +210,7 @@ func TestPatternsForFallsBackToOllamaDefault(t *testing.T) {
 	if got := patternsFor("a-variant-that-does-not-exist", nil); got != nil {
 		t.Errorf("patternsFor(unknown) = %v, want nil so Ollama applies its default", got)
 	}
-	for _, pre := range []string{"default", "llama3", "llama4", "qwen2"} {
+	for _, pre := range []string{"default", "llama3", "llama4", "qwen2", "qwen35", "qwen4"} {
 		if len(patternsFor(pre, nil)) == 0 {
 			t.Errorf("patternsFor(%q) is empty, want a pattern", pre)
 		}
@@ -229,5 +232,144 @@ func TestPatternsForDetectsO200kVocabulary(t *testing.T) {
 	// An explicitly named variant is never overridden.
 	if got, want := patternsFor("qwen2", o200k), pretokenizers["qwen2"]; got[0] != want[0] {
 		t.Error("a declared variant must win over vocabulary detection")
+	}
+}
+
+// spmBPEVocabulary is a tiny SentencePiece-style BPE vocabulary in the shape
+// Gemma 4 ships: control tokens, ▁ word markers, single characters, and merges
+// that build "▁hello" up from them.
+func spmBPEVocabulary(family string, addBOS bool) map[string]any {
+	tokens := []string{
+		"<pad>", "<eos>", "<bos>", "<unk>", "<|turn>", "<turn|>",
+		"▁", "h", "e", "l", "o",
+		"▁h", "▁he", "▁hel", "▁hell", "▁hello",
+	}
+	types := make([]int32, len(tokens))
+	for i := range types {
+		types[i] = 1 // TOKEN_TYPE_NORMAL
+	}
+	for i := range 6 {
+		types[i] = 3 // TOKEN_TYPE_CONTROL
+	}
+	return map[string]any{
+		"tokenizer.ggml.model":         family,
+		"tokenizer.ggml.pre":           "gemma4",
+		"tokenizer.ggml.tokens":        tokens,
+		"tokenizer.ggml.token_type":    types,
+		"tokenizer.ggml.scores":        make([]float32, len(tokens)),
+		"tokenizer.ggml.merges":        []string{"▁ h", "▁h e", "▁he l", "▁hel l", "▁hell o"},
+		"tokenizer.ggml.bos_token_id":  2,
+		"tokenizer.ggml.eos_token_id":  1,
+		"tokenizer.ggml.add_bos_token": addBOS,
+		"tokenizer.ggml.add_eos_token": false,
+	}
+}
+
+func buildModel(t *testing.T, info map[string]any) *Model {
+	t.Helper()
+	meta, err := parseVocabulary(rawInfo(t, info))
+	if err != nil {
+		t.Fatalf("parseVocabulary: %v", err)
+	}
+	tok, algo, err := build(meta)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	return &Model{Algorithm: algo, tok: tok, leadingBOS: leadingBOS(meta.vocab)}
+}
+
+// Current Gemma 4 builds label their tokenizer "gemma4"; older ones label the
+// same vocabulary "llama". Ollama's llama.cpp tokenizes both as SentencePiece
+// BPE, so the new label must take the same path and produce the same pieces.
+func TestGemma4FamilyTokenizesLikeLlamaLabel(t *testing.T) {
+	// add_bos_token is true on both so the only difference is the label.
+	llama := buildModel(t, spmBPEVocabulary("llama", true))
+	gemma4 := buildModel(t, spmBPEVocabulary("gemma4", true))
+
+	if gemma4.Algorithm != AlgoSPMBytePair {
+		t.Fatalf("algorithm = %q, want %q", gemma4.Algorithm, AlgoSPMBytePair)
+	}
+
+	for _, text := range []string{
+		"hello",
+		" hello hello",
+		"<|turn>hello<turn|>",
+		"<bos><|turn>hello hello<turn|>",
+		"hole",
+	} {
+		want, err := llama.Count(text)
+		if err != nil {
+			t.Fatalf("llama Count(%q): %v", text, err)
+		}
+		got, err := gemma4.Count(text)
+		if err != nil {
+			t.Fatalf("gemma4 Count(%q): %v", text, err)
+		}
+		if got != want {
+			t.Errorf("Count(%q) = %d with family gemma4, %d with family llama", text, got, want)
+		}
+	}
+
+	// Merges are applied: " hello" is one piece plus BOS, not one per letter.
+	if got, _ := gemma4.Count(" hello"); got != 2 {
+		t.Errorf("Count(\" hello\") = %d, want 2 (<bos> ▁hello)", got)
+	}
+	// Control tokens in rendered text stay single tokens.
+	if got, _ := gemma4.Count("<|turn><turn|>"); got != 3 {
+		t.Errorf("Count(\"<|turn><turn|>\") = %d, want 3 (<bos> <|turn> <turn|>)", got)
+	}
+}
+
+// llama.cpp forces BOS on for the gemma4 family even when the metadata says
+// add_bos_token=false. A renderer that writes <bos> itself must still be
+// counted once, and text without one must still pay for it.
+func TestGemma4FamilyForcesBOSOnce(t *testing.T) {
+	m := buildModel(t, spmBPEVocabulary("gemma4", false))
+
+	bare, err := m.Count(" hello")
+	if err != nil {
+		t.Fatalf("Count: %v", err)
+	}
+	if bare != 2 {
+		t.Errorf("Count(\" hello\") = %d, want 2: BOS is added even though add_bos_token is false", bare)
+	}
+
+	withLiteral, err := m.Count("<bos> hello")
+	if err != nil {
+		t.Fatalf("Count: %v", err)
+	}
+	if withLiteral != bare {
+		t.Errorf("Count(\"<bos> hello\") = %d, want %d: a rendered <bos> must not be counted twice", withLiteral, bare)
+	}
+}
+
+// The older "llama"-labelled build keeps its metadata's add_bos_token, so its
+// counts do not move.
+func TestLlamaLabelKeepsDeclaredBOS(t *testing.T) {
+	m := buildModel(t, spmBPEVocabulary("llama", false))
+	if got, _ := m.Count(" hello"); got != 1 {
+		t.Errorf("Count(\" hello\") = %d, want 1: add_bos_token=false must be honoured for the llama label", got)
+	}
+	if got, _ := m.Count("<bos> hello"); got != 2 {
+		t.Errorf("Count(\"<bos> hello\") = %d, want 2: the literal <bos> is the only BOS", got)
+	}
+}
+
+// qwen4 declares its own pretokenizer variant; it must resolve to a pattern
+// that compiles and tokenizes, not to Ollama's byte-level default.
+func TestQwen4PretokenizerCompiles(t *testing.T) {
+	info := testsupport.ByteVocabulary()
+	info["tokenizer.ggml.pre"] = "qwen4"
+	m := buildModel(t, info)
+
+	text := `{"type":"object","properties":{"location":{"type":"string"}}} café`
+	got, err := m.Count(text)
+	if err != nil {
+		t.Fatalf("Count: %v", err)
+	}
+	// One token per byte under the fixture vocabulary, so every byte must
+	// survive pretokenization.
+	if want := testsupport.CountBytes(text); got != want {
+		t.Errorf("Count = %d, want %d", got, want)
 	}
 }

@@ -29,6 +29,7 @@ func TestTierSelection(t *testing.T) {
 		want  render.Tier
 	}{
 		{"renderer wins over template", render.Model{Renderer: "gemma4", Template: "{{ .Prompt }}"}, render.TierRenderer},
+		{"qwen4 renderer is known", render.Model{Renderer: "qwen4", Template: "{{ .Prompt }}"}, render.TierRenderer},
 		{"template when no renderer", render.Model{Template: chatTemplate}, render.TierTemplate},
 		{"concat when neither", render.Model{}, render.TierConcat},
 		{"unknown renderer degrades to template", render.Model{Renderer: "nope", Template: chatTemplate}, render.TierTemplate},
@@ -195,5 +196,110 @@ func TestNativeThinkingAndToolResultIdentitySurviveNormalization(t *testing.T) {
 				t.Fatalf("native message fields lost\ngot: %q\nwant: %q", got.Text, want)
 			}
 		})
+	}
+}
+
+const weatherTools = `"tools":[{"type":"function","function":{"name":"get_weather",` +
+	`"description":"Get the current weather for a location",` +
+	`"parameters":{"type":"object","properties":{"location":{"type":"string"}}}}}]`
+
+// A model whose renderer is unknown to this build ships only a placeholder
+// template. That placeholder keeps the last user turn and nothing else, so it
+// must not be mistaken for a usable template: every message and every tool
+// definition still has to be counted.
+func TestUnknownRendererWithPlaceholderTemplateKeepsHistoryAndTools(t *testing.T) {
+	req := parse(t, `{"model":"m","messages":[`+
+		`{"role":"system","content":"Be terse."},`+
+		`{"role":"user","content":"first question"},`+
+		`{"role":"assistant","content":"first answer"},`+
+		`{"role":"user","content":"second question"}],`+weatherTools+`}`)
+
+	got := render.Render(req, render.Model{Renderer: "no-such-renderer", Template: "{{ .Prompt }}"})
+
+	if got.Tier != render.TierConcat {
+		t.Errorf("Tier = %q, want %q", got.Tier, render.TierConcat)
+	}
+	for _, want := range []string{"Be terse.", "first question", "first answer", "second question", "get_weather", "Get the current weather"} {
+		if !strings.Contains(got.Text, want) {
+			t.Errorf("text lost %q: %q", want, got.Text)
+		}
+	}
+	if !strings.Contains(got.Fallback, "no-such-renderer") || !strings.Contains(got.Fallback, "does not render messages") {
+		t.Errorf("Fallback = %q, want the renderer and the placeholder template named", got.Fallback)
+	}
+}
+
+// When the stand-in template renders messages but ignores tools, the tool
+// definitions the renderer would have sent are appended rather than dropped.
+func TestUnknownRendererWithToollessTemplateAppendsTools(t *testing.T) {
+	req := parse(t, `{"model":"m","messages":[{"role":"user","content":"hello"}],`+weatherTools+`}`)
+
+	got := render.Render(req, render.Model{Renderer: "no-such-renderer", Template: chatTemplate})
+
+	if got.Tier != render.TierTemplate {
+		t.Errorf("Tier = %q, want %q", got.Tier, render.TierTemplate)
+	}
+	if !strings.Contains(got.Text, "<|user|>hello") {
+		t.Errorf("template output missing: %q", got.Text)
+	}
+	if !strings.Contains(got.Text, "Get the current weather") {
+		t.Errorf("tool definition dropped: %q", got.Text)
+	}
+	if !strings.Contains(got.Fallback, "tools appended") {
+		t.Errorf("Fallback = %q, want it to record that tools were appended", got.Fallback)
+	}
+}
+
+// A model with no renderer whose own template ignores tools really does not
+// send them, so they stay uncounted; only a stand-in for a renderer is held to
+// the renderer's behavior.
+func TestTemplateModelThatIgnoresToolsIsUnchanged(t *testing.T) {
+	req := parse(t, `{"model":"m","messages":[{"role":"user","content":"hello"}],`+weatherTools+`}`)
+
+	got := render.Render(req, render.Model{Template: chatTemplate})
+
+	if strings.Contains(got.Text, "get_weather") {
+		t.Errorf("tools appended for a template-only model: %q", got.Text)
+	}
+	if got.Fallback != "" {
+		t.Errorf("Fallback = %q, want none", got.Fallback)
+	}
+}
+
+// With no renderer and no template, concatenation counts tool definitions and
+// the payload of earlier tool calls, not just message text.
+func TestConcatKeepsToolsAndToolCalls(t *testing.T) {
+	req := parse(t, `{"model":"m","messages":[`+
+		`{"role":"user","content":"weather?"},`+
+		`{"role":"assistant","tool_calls":[{"function":{"name":"get_weather","arguments":{"location":"Dublin"}}}]},`+
+		`{"role":"tool","tool_name":"get_weather","content":"12C"}],`+weatherTools+`}`)
+
+	got := render.Render(req, render.Model{Renderer: "no-such-renderer"})
+
+	if got.Tier != render.TierConcat {
+		t.Fatalf("Tier = %q, want %q", got.Tier, render.TierConcat)
+	}
+	for _, want := range []string{"Dublin", "12C", "Get the current weather"} {
+		if !strings.Contains(got.Text, want) {
+			t.Errorf("text lost %q: %q", want, got.Text)
+		}
+	}
+}
+
+// qwen4 is rendered by Ollama's own renderer, with chat scaffolding and tool
+// definitions, rather than reduced to the bare prompt.
+func TestQwen4RendersScaffoldingAndTools(t *testing.T) {
+	req := parse(t, `{"model":"m","messages":[{"role":"user","content":"hello"}],`+weatherTools+`}`)
+
+	got := render.Render(req, render.Model{Renderer: "qwen4", Template: "{{ .Prompt }}", Thinking: true})
+
+	if got.Tier != render.TierRenderer || got.Fallback != "" {
+		t.Fatalf("Tier = %q, Fallback = %q; want the renderer tier with no fallback", got.Tier, got.Fallback)
+	}
+	if !strings.Contains(got.Text, "hello") || !strings.Contains(got.Text, "get_weather") {
+		t.Errorf("rendered text missing prompt or tools: %q", got.Text)
+	}
+	if len(got.Text) <= len("hello")+len("get_weather") {
+		t.Errorf("rendered text has no chat scaffolding: %q", got.Text)
 	}
 }

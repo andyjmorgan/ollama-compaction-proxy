@@ -38,6 +38,18 @@ var pretokenizers = map[string][]string{
 	"qwen2": {
 		`(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`,
 	},
+
+	// Qwen 3.5 and later. As qwen2, except combining marks (\p{M}) count as
+	// part of a word, as in llama.cpp's qwen35 entry. qwen4 declares its own
+	// variant name but no pattern exists for it in Ollama or llama.cpp's Go
+	// side; this one is within one token of Ollama on every parity shape, where
+	// Ollama's byte-level default overcounts JSON tool schemas by ~4%.
+	"qwen35": qwen35Pretokenizer,
+	"qwen4":  qwen35Pretokenizer,
+}
+
+var qwen35Pretokenizer = []string{
+	`(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`,
 }
 
 var llama3Pretokenizer = []string{

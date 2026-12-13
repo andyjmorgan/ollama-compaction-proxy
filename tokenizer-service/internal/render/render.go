@@ -3,7 +3,7 @@
 //
 // Three tiers, in order of fidelity:
 //
-//  1. the model's Go-native renderer  (gemma4, glimmer, qwen3-coder, ...)
+//  1. the model's Go-native renderer  (gemma4, glimmer, qwen4, ...)
 //  2. the model's Go chat template    (qwen2.5-coder, gpt-oss, ...)
 //  3. plain concatenation of the extracted text
 //
@@ -14,6 +14,7 @@ package render
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/ollama/ollama/api"
@@ -103,8 +104,29 @@ func thinkValue(raw json.RawMessage, capable bool) *api.ThinkValue {
 }
 
 func renderTemplate(m Model, n normalized, think *api.ThinkValue, fallback string) Result {
+	// fallback is set only when a declared renderer could not be used. The
+	// template then stands in for that renderer, which would have rendered
+	// every message and every tool definition, so it is held to that.
+	standIn := fallback != ""
+
 	if strings.TrimSpace(m.Template) != "" {
 		tmpl, err := template.Parse(m.Template)
+		var vars []string
+		if err == nil {
+			vars, err = tmpl.Vars()
+		}
+		if err == nil && standIn && !slices.Contains(vars, "messages") {
+			// Renderer-based models ship a placeholder such as
+			// "{{ .Prompt }}", which keeps only the last user turn and no
+			// tools. Concatenation counts more of what the model receives.
+			return Result{
+				Text:     n.concat(),
+				Tier:     TierConcat,
+				Media:    n.Media,
+				Think:    think.Bool(),
+				Fallback: fallback + "; template does not render messages",
+			}
+		}
 		if err == nil {
 			values := template.Values{
 				Messages:   n.Messages,
@@ -118,8 +140,15 @@ func renderTemplate(m Model, n normalized, think *api.ThinkValue, fallback strin
 
 			var b strings.Builder
 			if err = tmpl.Execute(&b, values); err == nil {
+				text := b.String() + n.extra()
+				if standIn && len(n.Tools) > 0 && !slices.Contains(vars, "tools") {
+					// The renderer would have sent these; a template that
+					// ignores tools must not make them free.
+					text += "\n" + n.Tools.String()
+					fallback += "; tools appended"
+				}
 				return Result{
-					Text:  b.String() + n.extra(),
+					Text:  text,
 					Tier:  TierTemplate,
 					Media: n.Media,
 					Think: think.Bool(),
@@ -165,8 +194,20 @@ func (n normalized) concat() string {
 			b.WriteString(m.Role)
 			b.WriteString(": ")
 		}
+		if m.Thinking != "" {
+			b.WriteString(m.Thinking)
+			b.WriteString("\n")
+		}
 		b.WriteString(m.Content)
 		b.WriteString("\n")
+		// Tool calls live outside Content; without a renderer or template
+		// they would otherwise vanish from the count.
+		for _, tc := range m.ToolCalls {
+			b.WriteString(tc.Function.Name)
+			b.WriteString(" ")
+			b.WriteString(tc.Function.Arguments.String())
+			b.WriteString("\n")
+		}
 	}
 	if len(n.Tools) > 0 {
 		b.WriteString(n.Tools.String())
