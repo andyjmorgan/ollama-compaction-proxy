@@ -303,3 +303,18 @@ func TestQwen4RendersScaffoldingAndTools(t *testing.T) {
 		t.Errorf("rendered text has no chat scaffolding: %q", got.Text)
 	}
 }
+
+func TestKnownRenderer(t *testing.T) {
+	for name, want := range map[string]bool{
+		"gemma4":       true,
+		"gemma4-large": true,
+		"qwen4":        true,
+		"glimmer":      true,
+		"gemma9-huge":  false,
+		"":             false,
+	} {
+		if got := render.KnownRenderer(name); got != want {
+			t.Errorf("KnownRenderer(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

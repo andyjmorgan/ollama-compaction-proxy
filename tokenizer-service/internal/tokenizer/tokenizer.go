@@ -16,6 +16,7 @@ import (
 	olm "github.com/andyjmorgan/ollama-compaction-proxy/tokenizer-service/internal/ollamatok"
 
 	"github.com/andyjmorgan/ollama-compaction-proxy/tokenizer-service/internal/ollama"
+	"github.com/andyjmorgan/ollama-compaction-proxy/tokenizer-service/internal/render"
 )
 
 // Algorithm names the tokenization scheme chosen for a model, for logging and
@@ -148,7 +149,7 @@ func (p *Provider) load(ctx context.Context, id string) (*Model, error) {
 
 	return &Model{
 		ID:         id,
-		Renderer:   show.Renderer(),
+		Renderer:   show.Renderer(render.KnownRenderer),
 		Template:   show.Template,
 		Thinking:   show.Thinking(),
 		System:     show.System,

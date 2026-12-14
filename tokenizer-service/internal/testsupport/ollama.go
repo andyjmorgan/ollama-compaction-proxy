@@ -16,6 +16,12 @@ type Model struct {
 	// how Ollama 0.32.8 reports it (its ShowResponse.Renderer field is left
 	// empty by the server).
 	Renderer string
+
+	// ResolvedRenderer is reported in /api/show's renderer field, as Ollama
+	// 0.40.21 does with the name it resolved the directive to. Empty mimics
+	// older Ollama, which leaves the field unset.
+	ResolvedRenderer string
+
 	Template string
 
 	// System is the model's own default system prompt, which Ollama prepends
@@ -73,6 +79,7 @@ func NewOllama(t *testing.T, models map[string]Model) *Ollama {
 			"system":       model.System,
 			"capabilities": model.Capabilities,
 			"model_info":   vocab,
+			"renderer":     model.ResolvedRenderer,
 		})
 	})
 

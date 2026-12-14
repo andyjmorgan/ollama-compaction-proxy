@@ -35,7 +35,7 @@ const (
 
 // Model carries the rendering metadata for one Ollama model.
 type Model struct {
-	Renderer string // RENDERER directive, "" if the model uses its template
+	Renderer string // Go-native renderer name, "" if the model uses its template
 	Template string
 
 	// Thinking reports the model's thinking capability. Ollama enables
@@ -83,6 +83,18 @@ func Render(req *extract.Request, m Model) Result {
 	}
 
 	return renderTemplate(m, n, think, "")
+}
+
+// KnownRenderer reports whether name is a Go-native renderer that
+// renderers.RenderWithRenderer accepts. The package exports no lookup, so this
+// probes it with a minimal conversation; a renderer that cannot render even
+// that is of no use for counting either.
+func KnownRenderer(name string) bool {
+	if name == "" {
+		return false
+	}
+	_, err := renderers.RenderWithRenderer(name, []api.Message{{Role: "user", Content: "hi"}}, nil, nil)
+	return err == nil
 }
 
 // thinkValue mirrors Ollama's rule: an explicit think setting wins, otherwise

@@ -45,6 +45,12 @@ type Show struct {
 	System       string                     `json:"system"`
 	Capabilities []string                   `json:"capabilities"`
 	ModelInfo    map[string]json.RawMessage `json:"model_info"`
+
+	// ResolvedRenderer is the renderer Ollama will actually use, after
+	// resolving the modelfile's RENDERER directive against the model's size
+	// (0.40.21 turns gemma4 into gemma4-large on 12b and larger). Older Ollama
+	// versions leave it empty.
+	ResolvedRenderer string `json:"renderer"`
 }
 
 // Thinking reports whether the model supports thinking. Ollama turns thinking
@@ -54,17 +60,31 @@ func (s *Show) Thinking() bool {
 	return slices.Contains(s.Capabilities, "thinking")
 }
 
-// Renderer returns the name of the Go-native renderer this model declares, or
-// "" if it renders via its Go template instead.
+// Renderer returns the name of the Go-native renderer to render this model
+// with, or "" if it renders via its Go template instead.
 //
-// Ollama 0.32.8 defined a Renderer field on its ShowResponse type but did not
-// populate it, so the name comes from the RENDERER directive in the rendered
-// modelfile. Ollama 0.40.21 does populate it, with a resolved name (gemma4
-// becomes gemma4-large on 12b and larger); the directive is still read here so
-// that existing counts do not move. See the README's gemma4 thinking-off gap. Models such as gemma4 and muse-glimmer pair a RENDERER
-// with a stub "{{ .Prompt }}" template, so missing this means falling back to a
-// template that renders nothing but the bare prompt.
-func (s *Show) Renderer() string {
+// It prefers the resolved name Ollama reports in /api/show's renderer field,
+// because that is the renderer Ollama itself uses: gemma4:26b declares
+// RENDERER gemma4 but is rendered with gemma4-large, which differs with
+// thinking off. known reports whether a name is one this service can render;
+// a resolved name it cannot render is ignored, so a newer Ollama naming a
+// renderer the pinned module lacks keeps today's behaviour.
+//
+// Otherwise the name comes from the RENDERER directive in the modelfile.
+// Ollama 0.32.8 defined the renderer field but left it empty. Models such as
+// gemma4 and muse-glimmer pair a RENDERER with a stub "{{ .Prompt }}"
+// template, so missing this means falling back to a template that renders
+// nothing but the bare prompt.
+func (s *Show) Renderer(known func(string) bool) string {
+	if name := strings.TrimSpace(s.ResolvedRenderer); name != "" && known(name) {
+		return name
+	}
+	return s.RendererDirective()
+}
+
+// RendererDirective returns the name in the modelfile's RENDERER directive,
+// or "" if there is none.
+func (s *Show) RendererDirective() string {
 	for line := range strings.SplitSeq(s.Modelfile, "\n") {
 		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "RENDERER "); ok {
 			return strings.TrimSpace(name)
