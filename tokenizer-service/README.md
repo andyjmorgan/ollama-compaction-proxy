@@ -57,7 +57,7 @@ flowchart TD
 
 The three stages in words:
 
-1. Model metadata comes from one `POST /api/show` with `verbose:true` per model. That returns the chat template, the `RENDERER` directive, the default system prompt, the capabilities and the full GGUF tokenizer vocabulary. For gemma4 the response is about 12MB, so the service caches it for the process lifetime.
+1. Model metadata comes from one `POST /api/show` with `verbose:true` per model. That returns the chat template, the renderer name, the default system prompt, the capabilities and the full GGUF tokenizer vocabulary. For gemma4 the response is about 12MB, so the service caches it for the process lifetime. The renderer is the resolved name in `/api/show`'s `renderer` field when Ollama reports one the pinned `model/renderers` package knows, and otherwise the modelfile's `RENDERER` directive. The resolved name matters: Ollama 0.40.21 renders `RENDERER gemma4` as `gemma4-large` on 12b and larger models, which writes an empty thought block when thinking is off. Older Ollama versions leave the field empty.
 2. Rendering runs in three tiers, highest fidelity first: the model's Go-native renderer through Ollama's `model/renderers`, then the model's Go chat template through Ollama's `template` package, then plain concatenation of the extracted text. A tier that is unavailable or errors falls to the next, so a count always comes back. The service logs which tier it used. When a declared renderer is unknown, the template only stands in for it if it renders `.Messages`; a placeholder such as `{{ .Prompt }}` goes straight to concatenation, and tool definitions are appended if the stand-in template ignores them, so tools are never dropped silently.
 3. Tokenizing hands the vocabulary to Ollama's tokenizer, which selects byte-pair, SentencePiece or WordPiece from `tokenizer.ggml.model`. Ollama removed that Go package before v0.40, so `internal/ollamatok` carries an unmodified copy from v0.34.0-rc3; see its README. No tokenization algorithm is reimplemented here.
 
@@ -79,15 +79,11 @@ Measured against Ollama's real `prompt_eval_count` on the Spark. The two current
 |---|---|---|
 | `gemma4:e4b` | renderer `gemma4` | 0.0% |
 | `qwen4:35b-a3b` | renderer `qwen4` | +0.5%, one token, Anthropic dialect shapes |
-| `gemma4:26b` | renderer `gemma4` | 0.0%, except -4 tokens with thinking off, see below |
+| `gemma4:26b` | renderer `gemma4-large` | 0.0% |
 | `muse-glimmer:latest` | renderer `glimmer` | 0.0% |
 | `gpt-oss:20b` | Go template | 0.0% |
 | `qwen2.5-coder:7b` | Go template | -0.5%, one token, tools shape |
 | `qwen3:4b-instruct-2507` | Jinja template, see below | -64.7% |
-
-### Known gap in gemma4 with thinking off
-
-Ollama 0.40.21 resolves a model's `RENDERER gemma4` to `gemma4-large` for 12b and larger models, and reports the resolved name in `/api/show`'s `renderer` field. That variant writes an empty thought block when thinking is off. The service still reads the `RENDERER` line from the modelfile and so renders plain `gemma4`, which undercounts `gemma4:26b` by 4 tokens per request with `think:false`. It is unchanged here to keep production counts identical; switching to the resolved name is the fix.
 
 ### Known gap in Jinja chat templates
 
